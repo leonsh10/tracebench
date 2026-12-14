@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Compare two AI agent runs, inspect tool calls and find regressions. Run the synthetic demo or evaluate JSON traces locally in your browser.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Tracebench · Agent evaluations</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="logo" href="./"><img width="32" height="32" src="mark.svg" alt="">Tracebench</a>
+<nav aria-label="Main">
+<button id="overview" class="active" data-icon="grid">Overview</button>
+<button id="history" data-icon="history">Run history</button>
+</nav>
+<div class="links">
+<button id="guide" data-icon="book">Guide</button>
+<a href="https://github.com/leonsh10/tracebench" target="_blank" rel="noopener" data-icon="git">GitHub</a>
+</div></div></header>
+<main class="wrap">
+<section class="flex heading">
+<div><h1>Run comparison</h1><div class="meta" id="meta"></div></div>
+<div class="actions">
+<button id="download" class="btn" data-icon="download">Export</button>
+<button id="new" class="btn primary" data-icon="play">Run evaluation</button>
+</div>
+</section>
+<noscript>Enable JavaScript to evaluate the sample runs.</noscript>
+<section id="metrics" aria-label="Candidate metrics"></section>
+<div class="charts">
+<section class="panel graph">
+<div class="flex"><h2 id="chart-title">Score by test case</h2>
+<select id="metric" aria-label="Chart metric"><option value="score">Score</option><option value="ms">Latency</option><option value="usd">Cost</option></select></div>
+<div id="keys"></div>
+<div id="chart"></div>
+</section>
+<section class="panel outcomes">
+<div class="flex"><h2>Test outcomes</h2><button id="policy" aria-label="Release rules" data-icon="settings"></button></div>
+<div id="breakdown"></div>
+<button id="gate"></button>
+</section></div>
+<section class="panel results" id="results">
+<div class="flex tablebar"><h2>Test cases <span id="count"></span></h2>
+<div class="actions">
+<label class="search" data-icon="search"><input id="search" type="search" aria-label="Search cases" placeholder="Search cases"></label>
+<select id="filter" aria-label="Filter by outcome"><option value="">All outcomes</option><option>Regression</option><option>Failed</option><option>Fixed</option><option>Passed</option></select>
+</div></div>
+<table><thead><tr><th>Test case</th><th>Baseline</th><th>Candidate</th><th>Change</th><th>Latency</th><th>Outcome</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<div class="flex pager"><span id="range"></span><div class="actions"><button aria-label="Previous page" id="prev" class="btn" data-icon="left"></button><button aria-label="Next page" id="next" class="btn" data-icon="right"></button></div></div>
+</section>
+<footer class="flex"><span>Built by <a href="https://leonshala.dev/">Leon Shala</a></span><span data-icon="lock">Evaluated in your browser</span></footer>
+</main>
+<dialog aria-labelledby="modalTitle"><div class="flex modalbar"><h2 id="modalTitle"></h2><button aria-label="Close" data-icon="close" id="close"></button></div><div id="content"></div></dialog>
+<div id="toast" role="status"></div>
+</body></html>

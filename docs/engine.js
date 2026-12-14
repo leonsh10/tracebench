@@ -1,0 +1,119 @@
+// Both the dashboard and the CLI use this module. No browser or Node dependencies.
+export const defaultPolicy = { minPass: 80, maxRegressions: 0 }
+
+function check(ok, message) {
+  if (!ok) throw new TypeError(message)
+}
+const record = v => v !== null && typeof v === 'object' && !Array.isArray(v)
+const text = v => typeof v === 'string' && v.trim().length > 0
+const list = v => Array.isArray(v) && v.every(text)
+const number = v => Number.isFinite(v) && v >= 0
+const calls = v => Array.isArray(v) && v.every(c => record(c) && text(c.name) && record(c.args))
+const unique = arr => new Set(arr).size === arr.length
+
+export function validate(suite) {
+  check(record(suite) && text(suite.name), 'Missing suite name')
+  check(Array.isArray(suite.cases) && suite.cases.length > 0 && suite.cases.length <= 500,
+    'A suite needs 1–500 test cases')
+  const ids = new Set()
+  for (const c of suite.cases) {
+    check(record(c) && text(c.id) && !ids.has(c.id), 'Every case needs a unique string ID')
+    ids.add(c.id)
+    check(text(c.title) && text(c.prompt), c.id + ': missing title or prompt')
+    const e = c.expected
+    check(record(e) && list(e.terms) && e.terms.length && unique(e.terms.map(t => t.toLowerCase()))
+      && calls(e.tools) && list(e.sources) && unique(e.sources), c.id + ': invalid expected checks')
+  }
+  check(Array.isArray(suite.runs) && suite.runs.length >= 2 && suite.runs.length <= 12,
+    'Supply between two and twelve runs')
+  const names = new Set()
+  for (const r of suite.runs) {
+    check(record(r) && text(r.name) && !names.has(r.name), 'Run names must be unique')
+    names.add(r.name)
+    check(Array.isArray(r.traces) && r.traces.length === ids.size, r.name + ': missing or extra traces')
+    const seen = new Set()
+    for (const t of r.traces) {
+      check(record(t) && ids.has(t.id) && !seen.has(t.id), r.name + ': duplicate or unknown trace ID')
+      seen.add(t.id)
+      check(typeof t.reply === 'string' && calls(t.tools) && list(t.sources)
+        && number(t.ms) && number(t.usd), t.id + ': invalid trace, latency or cost')
+      if (t.judge !== undefined) check(number(t.judge) && t.judge <= 1, t.id + ': judge must be 0–1')
+    }
+  }
+  const graded = suite.runs.flatMap(r => r.traces.map(t => t.judge !== undefined))
+  check(graded.every(Boolean) || graded.every(x => !x), 'Judge all traces or none')
+  return suite
+}
+
+// Compare JSON arguments structurally. Order matters for arrays and calls, never for object keys.
+function equal(a, b) {
+  if (a === b) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object'
+    || Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b,k) && equal(a[k],b[k]))
+}
+
+const mean = xs => xs.reduce((n,x) => n+x,0)/xs.length
+function score(c, t) {
+  const e = c.expected
+  const missing = e.terms.filter(x => !t.reply.toLowerCase().includes(x.toLowerCase()))
+  const absent = e.sources.filter(x => !t.sources.includes(x))
+  const tools = equal(e.tools, t.tools)
+  const response = 1 - missing.length / e.terms.length
+  const recall = e.sources.length ? 1 - absent.length / e.sources.length : null
+  const values = [response, Number(tools)]
+  if (recall !== null) values.push(recall)
+  if (t.judge !== undefined) values.push(t.judge)
+  const pass = !missing.length && !absent.length && tools && (t.judge ?? 1) >= 0.8
+  return { trace:t, pass, response, tools, recall, missing, absent, score:100*mean(values) }
+}
+
+function summarize(rows) {
+  const latencies = rows.map(x => x.trace.ms).sort((a,b) => a-b)
+  const withSources = rows.filter(x => x.recall !== null)
+  const passed = rows.filter(x => x.pass).length
+  return {
+    passed, passRate:100*passed/rows.length, score:mean(rows.map(x => x.score)),
+    response:100*mean(rows.map(x => x.response)), tools:100*mean(rows.map(x => Number(x.tools))),
+    recall:withSources.length ? 100*mean(withSources.map(x => x.recall)) : null,
+    p95:latencies[Math.ceil(rows.length*0.95)-1], ms:mean(latencies),
+    usd:rows.reduce((n,x) => n+x.trace.usd,0)
+  }
+}
+
+export function compare(suite, base=0, candidate=1, policy={}) {
+  validate(suite)
+  const {minPass,maxRegressions} = {...defaultPolicy,...policy}
+  check(number(minPass) && minPass <= 100 && Number.isSafeInteger(maxRegressions)
+    && maxRegressions >= 0, 'Invalid release thresholds')
+  check([base,candidate].every(i => Number.isInteger(i) && suite.runs[i]) && base !== candidate,
+    'Choose two different runs')
+  const [left,right] = [base,candidate].map(i => new Map(suite.runs[i].traces.map(t => [t.id,t])))
+  const cases = suite.cases.map(c => {
+    const a = score(c,left.get(c.id)), b = score(c,right.get(c.id))
+    const status = b.pass ? (a.pass ? 'Passed':'Fixed') : (a.pass ? 'Regression':'Failed')
+    return {...c, a, b, status}
+  })
+  const a = summarize(cases.map(x => x.a)), b = summarize(cases.map(x => x.b))
+  const regressions = cases.filter(x => x.status === 'Regression').length
+  const fixed = cases.filter(x => x.status === 'Fixed').length
+  const ready = b.passRate >= minPass && regressions <= maxRegressions
+  return {baseline:suite.runs[base].name, candidate:suite.runs[candidate].name,
+    a,b,regressions,fixed,ready,policy:{minPass,maxRegressions},cases}
+}
+
+// Supply your own async judge. Re-score both sides using identical criteria.
+export async function judgeSuite(suite, judge) {
+  validate(suite)
+  const copy = structuredClone(suite)
+  const cases = new Map(copy.cases.map(c => [c.id,c]))
+  for (const run of copy.runs) {
+    for (const t of run.traces) {
+      const c = cases.get(t.id)
+      t.judge = await judge({prompt:c.prompt, expected:c.expected, reply:t.reply})
+      check(number(t.judge) && t.judge <= 1, t.id + ': invalid judge score')
+    }
+  }
+  return copy
+}

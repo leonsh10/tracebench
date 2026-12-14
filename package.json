@@ -1,0 +1,17 @@
+{
+  "name": "@leonsh10/tracebench",
+  "description": "Compare two sets of agent traces against one test suite. No runtime dependencies.",
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./docs/engine.js",
+  "bin": { "tracebench": "cli.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node cli.js",
+    "start": "node serve.js"
+  },
+  "files": ["cli.js", "docs/engine.js", "docs/demo.js", "judge.js"],
+  "repository": "github:leonsh10/tracebench"
+}
