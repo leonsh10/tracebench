@@ -23,12 +23,16 @@
 </div></div></header>
 <main class="wrap">
 <section class="flex heading">
-<div><h1>Run comparison</h1><div class="meta" id="meta"></div></div>
+<div class="run-info">
+<div class="run-title"><h1>Run comparison</h1><button id="verdict" aria-controls="results"></button></div>
+<div class="meta" id="meta"></div>
+</div>
 <div class="actions">
 <button id="download" class="btn" data-icon="download">Export</button>
 <button id="new" class="btn primary" data-icon="play">Run evaluation</button>
 </div>
 </section>
+<p id="release-note" role="status"></p>
 <noscript>Enable JavaScript to evaluate the sample runs.</noscript>
 <section id="metrics" aria-label="Candidate metrics"></section>
 <div class="charts">

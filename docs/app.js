@@ -51,7 +51,32 @@ function delta(a,b,relative=false){
   if(Math.abs(diff)<0.05) return '<span class="delta">—</span>'
   return `<span class="delta ${(diff>0)!==relative?'good':'bad'}">${icon(diff>0?'up':'down',13)}<span>${+Math.abs(diff).toFixed(1)}${relative?'%':' pp'}</span></span>`
 }
+function releaseSummary({a,b,ready,regressions,policy}){
+  const low=b.passRate<policy.minPass
+  const excess=regressions>policy.maxRegressions
+  const title=ready?'Release checks passed':'Release blocked'
+  const reason=regressions?plural(regressions,'regression'):low?'Low pass rate':''
+  const verdict=$('verdict')
+  verdict.className=ready?'good':'bad'
+  verdict.innerHTML=icon(ready?'pass':'alert',16)+title+(reason?' · '+reason:'')+icon('right',14)
+  verdict.setAttribute('aria-label',verdict.textContent+(regressions?'. Show regressions':'. View release checks'))
+  verdict.onclick=()=>{
+    if(!regressions)return $('gate').click()
+    selectStatus('Regression')
+    $('filter').focus({preventScroll:true})
+  }
+  const notes=[]
+  if(excess){
+    const count=regressions===1?'one case':regressions+' cases'
+    const prefix=b.score>a.score?'The average score improved, but ':''
+    const result=prefix+count+' that previously passed now '+(regressions===1?'fails.':'fail.')
+    notes.push(result[0].toUpperCase()+result.slice(1))
+  }
+  if(low)notes.push('The pass rate of '+pct(b.passRate)+' is below the '+policy.minPass+'% minimum.')
+  $('release-note').textContent=notes.join(' ')
+}
 function render(){
+  releaseSummary(report)
   const {a,b,baseline,candidate:name,regressions,ready,policy,cases}=report
   $('meta').innerHTML=`<span>${suite===demo?'Synthetic demo':'Local data'}</span>${esc(suite.name)} <b>•</b> ${plural(cases.length,'test case')}`
   $('metrics').innerHTML=[
