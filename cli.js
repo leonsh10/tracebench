@@ -78,7 +78,7 @@ try {
       const mixed = g.candidate > 0 && g.candidate < g.total
       console.log(g.id,g.baseline+'/'+g.total,'→',g.candidate+'/'+g.total,mixed ? 'inconsistent candidate' : '')
     }
-    console.log(report.ready ? 'PASS' : 'BLOCKED',report.regressions,'regressions')
+    console.log(report.ready ? 'PASS' : 'BLOCKED',report.regressions,report.regressions===1?'regression':'regressions')
     if (!live && !positionals.length && args[0]===0 && args[1]===1) console.log('Inspect Remove a guest. Run npm start and open http://127.0.0.1:4173/')
   }
   if (values.gate && !report.ready) process.exitCode = 1

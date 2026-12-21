@@ -6,6 +6,12 @@ Tracebench compares two versions of an AI agent. It checks the reply, the tools 
 
 In the demo, the new version passes **13 of 16 cases**, up from 10. Would you ship it? Open **Remove a guest**. The agent says it removed the guest from W4. The tool call targeted W8.
 
+## A real run with Qwen3 1.7B
+
+I ran the same three requests three times with each prompt on a local CPU. The baseline passed **4/9** trials. The candidate passed **8/9** and refused all three requests from a viewer who lacked permission. It still skipped a policy lookup on a trial the baseline passed, so the release was blocked.
+
+[Replay the 18 traces](https://leonsh10.github.io/tracebench/?run=qwen3) · [Read the results and reproduce the run](./docs/benchmarks/qwen3-1.7b/) · [Raw JSON](./docs/benchmarks/qwen3-1.7b/suite.json)
+
 ## Try it in a minute
 
 Use Git and [Node.js](https://nodejs.org/) 20 or newer. There are no dependencies to install. The following commands work in PowerShell, macOS and Linux.
@@ -18,6 +24,8 @@ npm start
 ```
 
 **BLOCKED 2 regressions** is the expected result. Open [127.0.0.1:4173](http://127.0.0.1:4173/) and click the release verdict to see both. Under **Run evaluation**, set the baseline to v1.1 and the candidate to v1.2. The fixes bring the pass count to 15 of 16 and the release passes. Stop the server with Ctrl+C.
+
+To replay the recorded Qwen3 run without a model, open [the local replay](http://127.0.0.1:4173/?run=qwen3) or run `node cli.js docs/benchmarks/qwen3-1.7b/suite.json`.
 
 No npm on PATH? Run `node cli.js` and `node serve.js` instead. The [hosted dashboard](https://leonsh10.github.io/tracebench/) also works without a clone.
 
