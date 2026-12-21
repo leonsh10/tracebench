@@ -1,96 +1,148 @@
 # Tracebench
 
-[Interactive demo](https://leonsh10.github.io/tracebench/) · [Test workflow](./.github/workflows/test.yml) · [Scoring engine](./docs/engine.js)
+[Open the dashboard](https://leonsh10.github.io/tracebench/) · [Example experiment](./examples/workspace.json) · [Scoring code](./docs/engine.js) · [CI](https://github.com/leonsh10/tracebench/actions/workflows/test.yml)
 
-The agent said it removed the right guest. It even returned the right workspace ID. Then I checked the tool call.
+Tracebench compares two versions of an AI agent. It checks the reply, the tools the agent called, the arguments it sent and the sources it retrieved. You can replay saved traces or run a small support agent against two prompts.
 
-Tracebench compares two sets of recorded AI agent traces against the same expectations. In the synthetic demo, version 1.1 passes three more cases than version 1.0, but breaks two tasks that previously worked. Open **Remove a guest** to see the wrong workspace ID. Then compare 1.1 with 1.2 to see which checks still fail.
+In the demo, the new version passes **13 of 16 cases**, up from 10. Would you ship it? Open **Remove a guest**. The agent says it removed the guest from W4. The tool call targeted W8.
 
-![Tracebench comparing agent runs with a higher pass rate and two regressions](./dashboard.png)
+## Try it in a minute
 
-## Try it
-
-Use Node.js 20 or later. The engine, CLI and dashboard have no third-party runtime dependencies.
+Use Git and [Node.js](https://nodejs.org/) 20 or newer. There are no dependencies to install. The following commands work in PowerShell, macOS and Linux.
 
 ```sh
-node --test
-node cli.js
-node cli.js --baseline 1 --candidate 2 --gate
-node serve.js
+git clone https://github.com/leonsh10/tracebench.git
+cd tracebench
+npm run demo
+npm start
 ```
 
-Open [the dashboard](http://127.0.0.1:4173). Choose **Run evaluation** to select any two runs, adjust the release rules or load a suite. Use the score chart or a table row to open the full comparison. History remembers the last 12 comparisons in this tab until reload.
+**BLOCKED 2 regressions** is the expected result. Open [127.0.0.1:4173](http://127.0.0.1:4173/) and click the release verdict to see both. Under **Run evaluation**, set the baseline to v1.1 and the candidate to v1.2. The fixes bring the pass count to 15 of 16 and the release passes. Stop the server with Ctrl+C.
 
-## Bring your own runs
+No npm on PATH? Run `node cli.js` and `node serve.js` instead. The [hosted dashboard](https://leonsh10.github.io/tracebench/) also works without a clone.
+
+![Tracebench comparing two versions with a higher pass rate and two regressions](./dashboard.png)
+
+## Run an experiment
+
+| Command | What runs | Requirements |
+| --- | --- | --- |
+| `npm run demo` | Scores three versions of recorded synthetic data, two at a time | Node only |
+| `npm run eval:offline` | Scripted agent with local tool fixtures | Node only |
+| `npm run eval:local` | Two prompts on the same local model | Ollama with a tool-capable model |
+| `npm run eval:openai` | OpenAI · `gpt-4.1-mini` | `OPENAI_API_KEY` |
+| `npm run eval:anthropic` | Anthropic · `claude-haiku-4-5` | `ANTHROPIC_API_KEY` |
+| `npm run eval:gemini` | Google · `gemini-3.6-flash` | `GEMINI_API_KEY` |
+
+### Start offline
 
 ```sh
-node cli.js --save suite.json
-node cli.js suite.json --json > report.json
-node cli.js suite.json --min-pass 90 --max-regressions 0 --gate
+npm run eval:offline
 ```
 
-Replace the example output with captured traces from your system. A suite is a JSON object with a name, test cases and two to twelve named runs. Use the same unique case IDs in each run. The order of traces can differ. For example, here is a complete one-case suite.
+Check **Convert hours to minutes**. The scripted baseline mutes alerts for 2 minutes. The candidate sends 120. You should see **2/3 → 3/3**, with no network requests. This checks the runner and scoring. It says nothing about model quality.
+
+Each `eval:*` command saves a new suite under `results/` and prints its path. Start the dashboard with `npm start`, click **Run evaluation**, choose the JSON file and confirm. You can inspect both traces or export a report. Imports stay in the browser tab. The dashboard makes no model calls.
+
+### Run a local model
+
+Install [Ollama](https://ollama.com/download) and make sure it is running. The first pull downloads the model.
+
+```sh
+ollama pull qwen3:4b
+npm run eval:local
+```
+
+If you already have a tool-capable model, use `ollama list` and pass its name with `npm run eval:local -- --model qwen3:4b`. Tracebench connects to Ollama on `127.0.0.1:11434`. Use a locally installed model and disable Ollama cloud features if you need fully offline inference.
+
+### Run a cloud model
+
+Set **only the selected provider's key** in your shell. For example, in PowerShell 7 the following reads the key without showing it on screen.
+
+```powershell
+$env:OPENAI_API_KEY = Read-Host "OpenAI API key" -MaskInput
+npm run eval:openai
+Remove-Item Env:OPENAI_API_KEY
+```
+
+Cloud calls can cost money. The bundled experiment makes **6–18 requests** per repetition. Each turn has a 120-second timeout and requests up to 2,048 output tokens. Repeating an experiment multiplies the request count. Tracebench sends the system and user prompts, tool definitions and conversation including tool results to the selected provider. Keep private data out of examples and exports. No keys go in the browser or suite file.
+
+The runner uses the Chat Completions interface for [OpenAI](https://developers.openai.com/api/docs/guides/function-calling), [Ollama](https://docs.ollama.com/api/openai-compatibility), [Anthropic](https://platform.claude.com/docs/en/api/openai-sdk) and [Gemini](https://ai.google.dev/gemini-api/docs/openai). Model access varies by account. Use `--model` to override a default. Provider compatibility layers can differ in supported options.
+
+### Change the prompts and check consistency
+
+Edit a copy of [workspace.json](./examples/workspace.json). The model sees the system prompt, user request and available tools. Expected checks stay with the scorer.
+
+```sh
+npm run eval:local -- --spec examples/workspace.json --repeat 3 --save trials.json
+node cli.js trials.json --json
+```
+
+Every trial starts a fresh conversation. The same model runs both prompts for each case. The only available actions are a simulated policy lookup and an alert setting for fictional workspaces. The model gets the fixture result and can reply or request another tool. Unknown actions, malformed calls and unfinished conversations fail the trace. A provider outage stops the experiment with exit code 2.
+
+Use `--repeat 1` through `--repeat 10`. Trials count separately toward the release gate. The CLI and dashboard flag cases where the candidate passed some trials and failed others. Open **Release rules** to see counts for both versions. A handful of repeats can reveal a flaky case, but cannot establish statistical significance.
+
+## Test your own agent
+
+Capture its outputs in a suite and replay them. This path works with any framework. For a starter file, run `node cli.js --save suite.json` and replace the example data. Here is a complete one-case suite.
 
 ```json
 {
   "name": "Workspace settings",
   "cases": [{
-    "id": "1",
+    "id": "1", "critical": true,
     "title": "Mute alerts",
     "prompt": "Mute alerts for an hour.",
     "expected": {
-      "terms": ["muted"],
+      "terms": ["muted"], "forbidden": ["not muted"],
       "tools": [{"name":"mute","args":{"minutes":60}}],
-      "sources": ["alerts"]
+      "sources": []
     }
   }],
   "runs": [
-    {"name":"A","traces":[{"id":"1","reply":"Alerts muted.","tools":[{"name":"mute","args":{"minutes":60}}],"sources":["alerts"],"ms":420,"usd":0.002}]},
-    {"name":"B","traces":[{"id":"1","reply":"Alerts muted.","tools":[{"name":"mute","args":{"minutes":1}}],"sources":["alerts"],"ms":305,"usd":0.001}]}
+    {"name":"A","traces":[{"id":"1","reply":"Alerts muted.","tools":[{"name":"mute","args":{"minutes":60}}],"sources":[],"ms":420,"usd":0.002}]},
+    {"name":"B","traces":[{"id":"1","reply":"Alerts muted.","tools":[{"name":"mute","args":{"minutes":1}}],"sources":[],"ms":305,"usd":null}]}
   ]
 }
 ```
 
-Measure latency in milliseconds and total request cost in USD. Include empty arrays for absent sources or tools. The dashboard accepts up to 500 cases and 2 MB per file. Export a suite to reimport it. Reports contain the checks and both traces for each case. Keep exports private when they include sensitive data.
+Use 1–500 unique case IDs and 2–12 named runs. Every run needs one trace per ID, in any order. The browser accepts files up to 2 MB. Export **Save suite** to import again. **Save report** includes the comparison and failure reasons.
 
-## Use the library
-
-Run `npm pack` in this repository, then install the resulting file from another project with `npm install /path/to/leonsh10-tracebench-1.0.0.tgz`. The package is also installable directly from a checkout. It exports ES modules.
-
-```js
-import { readFile } from 'node:fs/promises'
-import { compare } from '@leonsh10/tracebench'
-
-const suite = JSON.parse(await readFile('suite.json', 'utf8'))
-const report = compare(suite, 0, 1, { minPass: 90, maxRegressions: 0 })
-console.log(report.ready, report.cases.filter(c => !c.b.pass))
-```
-
-## Scoring
+## Scoring and release rules
 
 | Check | Measurement |
 | --- | --- |
-| Reply | Fraction of required phrases found as case-insensitive substrings |
-| Tools | Exact ordered call list with structurally equal JSON arguments. Extra calls fail. |
-| Retrieval | Fraction of required source IDs retrieved. Skipped when no sources are required. |
-| Optional judge | Score between 0 and 1, supplied on every trace or none |
+| Reply | Fraction of required phrases present. Any configured forbidden phrase sets reply credit to zero. Matching ignores case, whitespace differences and curly apostrophes. |
+| Tools | Exact ordered sequence with structurally equal JSON arguments. Extra calls fail. |
+| Sources | Fraction of required IDs retrieved. Omitted when there are no required sources. |
+| Optional judge | A score from 0 to 1 on every trace or none. |
 
-The case score is the equally weighted mean of applicable checks. Run score averages case scores. A pass requires every deterministic check plus a judge score of at least 0.8 if present. A regression is a pass that became a failure. A fix is the reverse. A case that fails twice stays failed regardless of its score change. Pass rate and score deltas use percentage points. The CLI reports nearest-rank p95 latency.
+Each case averages its applicable checks. The overall score averages cases. A **pass** needs every deterministic check, no trace error and a judge score of at least 0.8 when included. Phrase checks can still miss contradictions or reject paraphrases. A retrieved source does not prove the reply used it correctly.
 
-The default gate requires at least 80% passing cases and zero regressions. With `--gate`, exit code 1 blocks a release. Invalid data and judge errors exit 2. Without the flag the CLI returns 0 for a valid comparison, including a blocked one. For a real release, replace the sample command in the workflow with your own sanitized suite.
-
-## Optional model judge
-
-If you already run Ollama with a local model, replace MODEL with its local name.
+The default gate requires at least **80% passing**, **zero regressions** and **zero critical failures**. A regression is a pass that became a failure. A critical case blocks release even if it failed on both sides.
 
 ```sh
-node cli.js suite.json --judge MODEL --save scored.json
+npm test
+node cli.js --baseline 1 --candidate 2 --gate
+node cli.js suite.json --min-pass 90 --max-regressions 0 --gate
+node cli.js suite.json --json > report.json
 ```
 
-The adapter sends each prompt, expected checks and reply to the Ollama server at `127.0.0.1:11434`. Use a locally installed model and check its terms. The server needs to support JSON responses. You can also implement your own asynchronous scoring callback with `judgeSuite(suite, judge)`. This is the only optional model step. The dashboard evaluates JSON in memory, makes no model calls and never sends traces to a server.
+Run indexes start at zero. With `--gate`, exit code 1 means blocked. A valid comparison otherwise exits 0. Invalid input or provider errors exit 2. JSON goes to stdout. Progress goes to stderr. Use a fresh output path for `--save`. CI runs offline on Node 20, 22 and 24.
 
-## Limits
+Recorded demo timings and prices are fictional. Generated traces measure elapsed milliseconds across all turns. The CLI uses nearest-rank p95. Live runs record token totals when available and leave USD cost unknown (`null`). A missing price makes the run total unavailable. Judge time and cost are separate.
 
-All bundled replies, tool calls, costs and timings are fictional. The demo replays traces and checks them without executing tools. Phrase matching misses paraphrases and can reward a negated claim. Source recall does not measure factual grounding. Calibrate judges against human reviews and repeat real runs before relying on a threshold. Judge runtime and cost are separate from the supplied measurements.
+## Library and optional judge
 
-Built by [Leon Shala](https://leonshala.dev/). Released under the [MIT license](./LICENSE).
+```js
+import { readFile } from 'node:fs/promises'
+import { compare } from './docs/engine.js'
+
+const suite = JSON.parse(await readFile('suite.json', 'utf8'))
+const report = compare(suite, 0, 1, { minPass: 90, maxRegressions: 0 })
+console.log(report.ready, report.criticalFailures)
+```
+
+Run `npm pack` to install the resulting archive in another project and import from `@leonsh10/tracebench`. To add a second opinion with a local Ollama model, run `node cli.js suite.json --judge qwen3:4b --save scored.json`. This sends each prompt, expected checks and reply to the local Ollama server. You can also supply an async callback to `judgeSuite(suite, judge)`. Check judge results against human reviews before using them in a release decision.
+
+Built by [Leon Shala](https://leonshala.dev/). [MIT license](./LICENSE).

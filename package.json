@@ -1,7 +1,7 @@
 {
   "name": "@leonsh10/tracebench",
   "description": "Compare two sets of agent traces against one test suite. No runtime dependencies.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "type": "module",
   "exports": "./docs/engine.js",
@@ -10,8 +10,13 @@
   "scripts": {
     "test": "node --test",
     "demo": "node cli.js",
+    "eval:offline": "node cli.js --provider offline",
+    "eval:local": "node cli.js --provider local",
+    "eval:openai": "node cli.js --provider openai",
+    "eval:anthropic": "node cli.js --provider anthropic",
+    "eval:gemini": "node cli.js --provider gemini",
     "start": "node serve.js"
   },
-  "files": ["cli.js", "docs/engine.js", "docs/demo.js", "judge.js"],
+  "files": ["cli.js", "docs/engine.js", "docs/demo.js", "judge.js", "runner.js", "providers.js", "examples/workspace.json"],
   "repository": "github:leonsh10/tracebench"
 }

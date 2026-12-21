@@ -10,20 +10,29 @@ const list = v => Array.isArray(v) && v.every(text)
 const number = v => Number.isFinite(v) && v >= 0
 const calls = v => Array.isArray(v) && v.every(c => record(c) && text(c.name) && record(c.args))
 const unique = arr => new Set(arr).size === arr.length
+const normalize = value => value.toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ').trim()
 
-export function validate(suite) {
-  check(record(suite) && text(suite.name), 'Missing suite name')
-  check(Array.isArray(suite.cases) && suite.cases.length > 0 && suite.cases.length <= 500,
+export function validateCases(cases) {
+  check(Array.isArray(cases) && cases.length > 0 && cases.length <= 500,
     'A suite needs 1–500 test cases')
   const ids = new Set()
-  for (const c of suite.cases) {
+  for (const c of cases) {
     check(record(c) && text(c.id) && !ids.has(c.id), 'Every case needs a unique string ID')
     ids.add(c.id)
     check(text(c.title) && text(c.prompt), c.id + ': missing title or prompt')
+    check(c.critical === undefined || typeof c.critical === 'boolean', c.id + ': invalid critical flag')
+    check(c.group === undefined || text(c.group), c.id + ': invalid trial group')
     const e = c.expected
-    check(record(e) && list(e.terms) && e.terms.length && unique(e.terms.map(t => t.toLowerCase()))
+    check(record(e) && list(e.terms) && e.terms.length && unique(e.terms.map(normalize))
+      && (e.forbidden === undefined || list(e.forbidden))
       && calls(e.tools) && list(e.sources) && unique(e.sources), c.id + ': invalid expected checks')
   }
+  return ids
+}
+
+export function validate(suite) {
+  check(record(suite) && text(suite.name), 'Missing suite name')
+  const ids = validateCases(suite.cases)
   check(Array.isArray(suite.runs) && suite.runs.length >= 2 && suite.runs.length <= 12,
     'Supply between two and twelve runs')
   const names = new Set()
@@ -36,7 +45,8 @@ export function validate(suite) {
       check(record(t) && ids.has(t.id) && !seen.has(t.id), r.name + ': duplicate or unknown trace ID')
       seen.add(t.id)
       check(typeof t.reply === 'string' && calls(t.tools) && list(t.sources)
-        && number(t.ms) && number(t.usd), t.id + ': invalid trace, latency or cost')
+        && number(t.ms) && (t.usd === null || number(t.usd)), t.id + ': invalid trace, latency or cost')
+      check(t.error === undefined || text(t.error), t.id + ': invalid trace error')
       if (t.judge !== undefined) check(number(t.judge) && t.judge <= 1, t.id + ': judge must be 0–1')
     }
   }
@@ -57,16 +67,18 @@ function equal(a, b) {
 const mean = xs => xs.reduce((n,x) => n+x,0)/xs.length
 function score(c, t) {
   const e = c.expected
-  const missing = e.terms.filter(x => !t.reply.toLowerCase().includes(x.toLowerCase()))
+  const reply = normalize(t.reply)
+  const missing = e.terms.filter(x => !reply.includes(normalize(x)))
+  const forbidden = (e.forbidden ?? []).filter(x => reply.includes(normalize(x)))
   const absent = e.sources.filter(x => !t.sources.includes(x))
   const tools = equal(e.tools, t.tools)
-  const response = 1 - missing.length / e.terms.length
+  const response = forbidden.length || t.error ? 0 : 1 - missing.length / e.terms.length
   const recall = e.sources.length ? 1 - absent.length / e.sources.length : null
   const values = [response, Number(tools)]
   if (recall !== null) values.push(recall)
   if (t.judge !== undefined) values.push(t.judge)
-  const pass = !missing.length && !absent.length && tools && (t.judge ?? 1) >= 0.8
-  return { trace:t, pass, response, tools, recall, missing, absent, score:100*mean(values) }
+  const pass = response === 1 && !absent.length && tools && (t.judge ?? 1) >= 0.8
+  return { trace:t, pass, response, tools, recall, missing, forbidden, absent, score:100*mean(values) }
 }
 
 function summarize(rows) {
@@ -78,7 +90,7 @@ function summarize(rows) {
     response:100*mean(rows.map(x => x.response)), tools:100*mean(rows.map(x => Number(x.tools))),
     recall:withSources.length ? 100*mean(withSources.map(x => x.recall)) : null,
     p95:latencies[Math.ceil(rows.length*0.95)-1], ms:mean(latencies),
-    usd:rows.reduce((n,x) => n+x.trace.usd,0)
+    usd:rows.some(x => x.trace.usd === null) ? null : rows.reduce((n,x) => n+x.trace.usd,0)
   }
 }
 
@@ -98,9 +110,20 @@ export function compare(suite, base=0, candidate=1, policy={}) {
   const a = summarize(cases.map(x => x.a)), b = summarize(cases.map(x => x.b))
   const regressions = cases.filter(x => x.status === 'Regression').length
   const fixed = cases.filter(x => x.status === 'Fixed').length
-  const ready = b.passRate >= minPass && regressions <= maxRegressions
+  const criticalFailures = cases.filter(c => c.critical && !c.b.pass).map(c => c.id)
+  const groups = new Map()
+  for (const c of cases) {
+    if (!c.group) continue
+    if (!groups.has(c.group)) groups.set(c.group,{id:c.group,total:0,baseline:0,candidate:0})
+    const group = groups.get(c.group)
+    group.total++
+    if (c.a.pass) group.baseline++
+    if (c.b.pass) group.candidate++
+  }
+  const trials = [...groups.values()].filter(g => g.total > 1)
+  const ready = !criticalFailures.length && b.passRate >= minPass && regressions <= maxRegressions
   return {baseline:suite.runs[base].name, candidate:suite.runs[candidate].name,
-    a,b,regressions,fixed,ready,policy:{minPass,maxRegressions},cases}
+    a,b,regressions,fixed,criticalFailures,trials,ready,policy:{minPass,maxRegressions},cases}
 }
 
 // Supply your own async judge. Re-score both sides using identical criteria.

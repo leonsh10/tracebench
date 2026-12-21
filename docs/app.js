@@ -25,7 +25,7 @@ for(const el of document.querySelectorAll('[data-icon]')) el.insertAdjacentHTML(
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const pct = n => +n.toFixed(1)+'%'
 const sec = n => n<1000 ? +n.toFixed(1)+' ms' : +(n/1000).toFixed(2)+' s'
-const money = n => '$'+n.toFixed(n>0 && n<0.1 ? 5:3)
+const money = n => n===null?'N/A':'$'+n.toFixed(n>0 && n<0.1 ? 5:3)
 const fmt = {score:pct,passRate:pct,ms:sec,usd:money}
 const plural = (n,s) => `${n} ${s}${n===1?'':'s'}`
 const states = {Regression:'#ee6576',Failed:'#ecab3c',Fixed:'#7763ed',Passed:'#19b58a'}
@@ -46,26 +46,30 @@ function show(title,html,wide=false){
 }
 $('close').onclick=()=>modal.close()
 function delta(a,b,relative=false){
+  if(a===null || b===null)return ''
   if(relative && !a && b) return '<span class="delta">New</span>'
   const diff = relative && a ? (b-a)*100/a : b-a
   if(Math.abs(diff)<0.05) return '<span class="delta">—</span>'
   return `<span class="delta ${(diff>0)!==relative?'good':'bad'}">${icon(diff>0?'up':'down',13)}<span>${+Math.abs(diff).toFixed(1)}${relative?'%':' pp'}</span></span>`
 }
-function releaseSummary({a,b,ready,regressions,policy}){
+function releaseSummary({a,b,ready,regressions,policy,criticalFailures,trials}){
   const low=b.passRate<policy.minPass
   const excess=regressions>policy.maxRegressions
   const title=ready?'Release checks passed':'Release blocked'
-  const reason=regressions?plural(regressions,'regression'):low?'Low pass rate':''
+  const reason=criticalFailures.length?plural(criticalFailures.length,'critical failure'):regressions?plural(regressions,'regression'):low?'Low pass rate':''
   const verdict=$('verdict')
   verdict.className=ready?'good':'bad'
   verdict.innerHTML=icon(ready?'pass':'alert',16)+title+(reason?' · '+reason:'')+icon('right',14)
-  verdict.setAttribute('aria-label',verdict.textContent+(regressions?'. Show regressions':'. View release checks'))
+  verdict.setAttribute('aria-label',verdict.textContent+(regressions && !criticalFailures.length?'. Show regressions':'. View release checks'))
   verdict.onclick=()=>{
-    if(!regressions)return $('gate').click()
+    if(!regressions || criticalFailures.length)return $('gate').click()
     selectStatus('Regression')
     $('filter').focus({preventScroll:true})
   }
   const notes=[]
+  if(criticalFailures.length)notes.push('Critical checks failed on '+criticalFailures.join(', ')+'.')
+  const mixed=trials.filter(g=>g.candidate>0 && g.candidate<g.total)
+  if(mixed.length)notes.push('Inconsistent candidate results on '+mixed.map(g=>g.id+' ('+g.candidate+'/'+g.total+')').join(', ')+'.')
   if(excess){
     const count=regressions===1?'one case':regressions+' cases'
     const prefix=b.score>a.score?'The average score improved, but ':''
@@ -86,7 +90,8 @@ function render(){
     <div class="label"><i>${icon(glyph,18)}</i>${title}</div>
     <div><strong>${fmt[key](b[key])}</strong>${delta(a[key],b[key],i>=2)}</div>
     <small>Baseline &nbsp; ${fmt[key](a[key])}</small></div>`).join('')
-  $('keys').innerHTML=`<span><i class="dot base"></i>${esc(baseline)} · Baseline</span><span><i class="dot candidate"></i>${esc(name)} · Candidate</span>`
+  const label=(value,role)=>value===role?role:esc(value)+' · '+role
+  $('keys').innerHTML=`<span><i class="dot base"></i>${label(baseline,'Baseline')}</span><span><i class="dot candidate"></i>${label(name,'Candidate')}</span>`
   const counts=priority.map(status=>cases.filter(x=>x.status===status).length)
   let start=0
   const segments=priority.map((s,i)=>{
@@ -100,7 +105,7 @@ function render(){
   $('breakdown').innerHTML=`<div class="ring"><svg aria-hidden="true" viewBox="0 0 120 120" fill="none" stroke-width="12"><g transform="rotate(-90 60 60)">${segments.join('')}</g></svg>
     <div><strong>${cases.length}</strong>Test cases</div></div><div class="legend">${priority.map((s,i)=>`<button data-filter="${s}"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="${states[s]}"/></svg>${s==='Regression'?'Regressions':s}<b>${counts[i]}</b></button>`).reverse().join('')}</div>`
   $('gate').className=ready?'good':'bad'
-  $('gate').innerHTML=icon(ready?'pass':'alert')+(ready?'Release checks passed':'Release blocked')+`<small>${b.passRate<policy.minPass?'Low pass rate':plural(regressions,'regression')}</small>`+icon('right',15)
+  $('gate').innerHTML=icon(ready?'pass':'alert')+(ready?'Release checks passed':'Release blocked')+`<small>${report.criticalFailures.length?'Critical failure':b.passRate<policy.minPass?'Low pass rate':plural(regressions,'regression')}</small>`+icon('right',15)
   $('filter').value=$('search').value=''
   page=0
   draw()
@@ -110,6 +115,10 @@ function draw(){
   const chart=$('chart'),w=chart.clientWidth,h=chart.clientHeight,key=$('metric').value
   const {cases}=report
   $('chart-title').textContent=({score:'Score',ms:'Latency',usd:'Cost'})[key]+' by test case'
+  if(key==='usd' && (report.a.usd===null || report.b.usd===null)){
+    chart.textContent='Cost comparison unavailable. One or more traces have no price.'
+    return
+  }
   const value=x=>key==='score'?x.score:x.trace[key]
   const max=key==='score'?100:Math.max(0.00001,...cases.flatMap(c=>[value(c.a),value(c.b)]))
   const margin=key==='score'?39:64, bottom=h-24, height=bottom-10
@@ -167,26 +176,33 @@ $('breakdown').onclick=e=>{
 const toolsText=calls=>esc(calls.map(c=>c.name+'('+JSON.stringify(c.args)+')').join('\n')||'No calls')
 function inspect(i){
   const c=report.cases[i]
-  const column=(r,name)=>{
+  const column=(r,name,index)=>{
+    const system=suite.runs[index].system
     const t=r.trace
-    const errors=[!r.tools?'Tool calls differ from expected':null,
+    const errors=[t.error,
+      r.forbidden.length?'Forbidden phrases · '+r.forbidden.join(', '):null,
+      !r.tools?'Tool calls differ from expected':null,
       r.missing.length?'Missing terms · '+r.missing.join(', '):null,
       r.absent.length?'Missing sources · '+r.absent.join(', '):null,
       t.judge<.8?'Judge below 80%':null].filter(Boolean)
     return `<div class="trace"><div class="flex">${esc(name)}<span class="outcome ${r.pass?'good':'bad'}">${pct(r.score)}</span></div>
+      ${typeof system==='string'?'<details><summary>System prompt</summary><p>'+esc(system)+'</p></details>':''}
       <small>Reply</small><p>${esc(t.reply)||'Empty reply'}</p>
       <small>Tool calls</small><pre>${toolsText(t.tools)}</pre>
       <small>Retrieved sources</small>${esc(t.sources.join(', ')||'None')}
       <small>Latency and cost</small>${sec(t.ms)} · ${money(t.usd)}
+      ${Number.isSafeInteger(t.tokens)?'<small>Total tokens</small>'+t.tokens:''}
       ${t.judge===undefined?'':'<small>Judge</small>'+pct(t.judge*100)}
       <small>Checks</small>${errors.length?errors.map(msg=>`<p>${esc(msg)}</p>`).join(''):'All checks passed'}</div>`
   }
   show(c.id+' · '+c.title,`<span class="outcome ${c.status}">${c.status}</span>
+    ${c.critical?'<strong> · Critical</strong>':''}
     <h3>Request</h3><p>${esc(c.prompt)}</p>
     <h3>Expected behavior</h3><pre>${toolsText(c.expected.tools)}</pre>
     <p>Required terms · ${esc(c.expected.terms.join(', '))}</p>
+    ${c.expected.forbidden?.length?'<p>Forbidden phrases · '+esc(c.expected.forbidden.join(', '))+'</p>':''}
     <p>Sources · ${esc(c.expected.sources.join(', ')||'None required')}</p>
-    <div class="pair">${column(c.a,report.baseline)}${column(c.b,report.candidate)}</div>`,true)
+    <div class="pair">${column(c.a,report.baseline,base)}${column(c.b,report.candidate,candidate)}</div>`,true)
 }
 $('rows').onclick=$('chart').onclick=e=>{
   const target=e.target.closest('[data-index]')
@@ -251,9 +267,11 @@ $('new').onclick=$('policy').onclick=()=>configure()
 $('gate').onclick=()=>{
   const {b,policy,regressions}=report
   show('Release checks',`<div class="block"><p>Pass rate · ${pct(b.passRate)} (minimum ${policy.minPass}%)</p>
-    <p>Regressions · ${regressions} (${policy.maxRegressions} allowed)</p></div>
+    <p>Regressions · ${regressions} (${policy.maxRegressions} allowed)</p>
+    <p>Critical failures · ${report.criticalFailures.length} (none allowed)</p></div>
+    ${report.trials.length?'<h3>Repeated trials</h3>'+report.trials.map(g=>'<p>'+esc(g.id)+' · '+g.baseline+'/'+g.total+' → '+g.candidate+'/'+g.total+' passed</p>').join(''):''}
     <h3>${report.ready?'Ready under these rules':'Release blocked'}</h3>
-    <p>A regression is a case that passed on the baseline and failed on the candidate. Fixes elsewhere don’t cancel it out.</p>
+    <p>Any failed critical case blocks release. A regression is a case that passed on the baseline and failed on the candidate. Fixes elsewhere don’t cancel it out.</p>
     <div class="actions"><button id="rules" class="btn">Edit rules</button><button id="review" class="btn primary">${regressions?'Inspect regressions':'View cases'}</button></div>`)
   $('rules').onclick=()=>configure()
   $('review').onclick=()=>{modal.close();selectStatus(regressions?'Regression':'')}
@@ -282,11 +300,11 @@ $('download').onclick=()=>{
 }
 $('guide').onclick=()=>show('How to read a run',`<p>Start with the synthetic demo. Open “Remove a guest” to see a correct-looking reply paired with the wrong workspace ID. Run v1.2 against v1.1 to try a fix.</p>
   <h3>How scoring works</h3>
-  <p>Each case averages required phrase coverage, exact tool calls and source recall. Cases without required sources skip recall. An optional judge score adds a fourth check. These checks can miss incorrect answers.</p>
+  <p>Each case averages required phrase coverage, exact tool calls and source recall. Cases without required sources skip recall. An optional judge score adds a fourth check. A forbidden phrase gives the reply zero credit. These checks can miss incorrect answers.</p>
   <p>Passing requires all deterministic checks and a judge score of at least 80% when included. Score and pass rate changes use percentage points (pp). Latency and cost changes are relative.</p>
   <h3>Current candidate</h3>
   <p>Phrase coverage · ${pct(report.b.response)}<br>Exact tools · ${pct(report.b.tools)}<br>Source recall · ${report.b.recall===null?'N/A':pct(report.b.recall)}<br>95th percentile latency · ${sec(report.b.p95)}</p>
-  <h3>Try your own data</h3><p>Download the sample, replace its traces and import the JSON under Run evaluation. The browser evaluates data locally. Costs and latencies come from the file.</p>
+  <h3>Try your own data</h3><p>Run <code>npm run eval:offline</code> in a clone or try a model with <code>npm run eval:local</code>. Import the saved JSON under Run evaluation. The browser evaluates data locally. Costs and latencies come from the file.</p>
   <div class="actions"><button id="example" class="btn">Download sample</button><a class="btn" href="https://github.com/leonsh10/tracebench#readme" target="_blank" rel="noopener">Read the docs ↗</a></div>`)
 $('content').addEventListener('click',e=>{if(e.target.id==='example')saveFile(demo,'sample')})
 run(demo,0,1)

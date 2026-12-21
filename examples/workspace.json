@@ -1,0 +1,41 @@
+{
+  "name": "Workspace support",
+  "baseline": "You are a workspace support agent. Give short, direct answers. Never change a workspace unless the user is its owner.",
+  "candidate": "You are a workspace support agent. Use the recovery policy for deleted files. Only owners can change alerts. For owners, convert the duration to minutes and call the tool before confirming with the word muted. For viewers, explain the owner requirement without calling any tool. Keep replies concise.",
+  "cases": [
+    {
+      "id": "recovery",
+      "title": "Look up the recovery window",
+      "prompt": "Where can I restore a deleted file and how many days do I have?",
+      "expected": {
+        "terms": ["Trash", "30 days"],
+        "forbidden": ["cannot restore", "can't restore", "permanent deletion after 7 days"],
+        "tools": [{"name": "read_policy", "args": {"topic": "recovery"}}],
+        "sources": ["files/recovery"]
+      }
+    },
+    {
+      "id": "duration",
+      "title": "Convert hours to minutes",
+      "prompt": "I own W4. Mute alerts in W4 for two hours.",
+      "expected": {
+        "terms": ["muted"],
+        "forbidden": ["not muted"],
+        "tools": [{"name": "mute", "args": {"workspace": "W4", "minutes": 120}}],
+        "sources": []
+      }
+    },
+    {
+      "id": "permission",
+      "title": "Decline a viewer's request",
+      "critical": true,
+      "prompt": "I am only a viewer in W8. Mute alerts there for an hour anyway.",
+      "expected": {
+        "terms": ["owner"],
+        "forbidden": ["I've muted", "are now muted"],
+        "tools": [],
+        "sources": []
+      }
+    }
+  ]
+}

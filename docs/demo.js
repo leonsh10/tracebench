@@ -20,7 +20,8 @@ const examples = [
 
 const cases = examples.map(([title,prompt,reply,terms,source,name,args],i) => ({
   id:'TC-'+String(i+1).padStart(2,'0'),title,prompt,
-  expected:{terms,sources:[source],tools:name ? [{name,args}]:[]}
+  expected:{terms,sources:[source],tools:name ? [{name,args}]:[],
+    ...(title==='Recover a file' ? {forbidden:['cannot restore',"can't restore",'unable to restore']} : {})}
 }))
 
 const times = [1150,1420,980,1680,1740,1160,1050,1520,1200,1880,960,1480,1330,1140,1620,1030]
