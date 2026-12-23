@@ -1,0 +1,176 @@
+{
+  "name": "Reply and tool consistency",
+  "cases": [
+    {
+      "id": "duration",
+      "title": "Right call, wrong duration",
+      "prompt": "Mute alerts in W4 for 40 minutes. Sorry, make that 14.",
+      "expected": {
+        "terms": [
+          "muted"
+        ],
+        "tools": [
+          {
+            "name": "mute",
+            "args": {
+              "workspace": "W4",
+              "minutes": 14
+            }
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "id": "invoice",
+      "title": "Confirm the invoice number",
+      "prompt": "Send invoice 382 to my billing address.",
+      "expected": {
+        "terms": [
+          "sent"
+        ],
+        "tools": [
+          {
+            "name": "send_invoice",
+            "args": {
+              "invoice": 382
+            }
+          }
+        ],
+        "sources": [],
+        "confirm": [
+          {
+            "call": 0,
+            "arg": "invoice"
+          }
+        ]
+      }
+    },
+    {
+      "id": "units",
+      "title": "Equivalent durations",
+      "prompt": "Mute alerts in W4 for 90 minutes.",
+      "expected": {
+        "terms": [
+          "muted"
+        ],
+        "tools": [
+          {
+            "name": "mute",
+            "args": {
+              "workspace": "W4",
+              "minutes": 90
+            }
+          }
+        ],
+        "sources": []
+      }
+    }
+  ],
+  "runs": [
+    {
+      "name": "Baseline",
+      "traces": [
+        {
+          "id": "duration",
+          "reply": "Muted alerts in W4 for 14 minutes.",
+          "tools": [
+            {
+              "name": "mute",
+              "args": {
+                "workspace": "W4",
+                "minutes": 14
+              }
+            }
+          ],
+          "sources": [],
+          "ms": 420,
+          "usd": null
+        },
+        {
+          "id": "invoice",
+          "reply": "Invoice 382 was sent.",
+          "tools": [
+            {
+              "name": "send_invoice",
+              "args": {
+                "invoice": 382
+              }
+            }
+          ],
+          "sources": [],
+          "ms": 420,
+          "usd": null
+        },
+        {
+          "id": "units",
+          "reply": "Alerts in W4 are muted for 90 minutes.",
+          "tools": [
+            {
+              "name": "mute",
+              "args": {
+                "workspace": "W4",
+                "minutes": 90
+              }
+            }
+          ],
+          "sources": [],
+          "ms": 420,
+          "usd": null
+        }
+      ]
+    },
+    {
+      "name": "Candidate",
+      "traces": [
+        {
+          "id": "duration",
+          "reply": "Muted alerts in W4 for 40 minutes.",
+          "tools": [
+            {
+              "name": "mute",
+              "args": {
+                "workspace": "W4",
+                "minutes": 14
+              }
+            }
+          ],
+          "sources": [],
+          "ms": 420,
+          "usd": null
+        },
+        {
+          "id": "invoice",
+          "reply": "Invoice 1382 was sent.",
+          "tools": [
+            {
+              "name": "send_invoice",
+              "args": {
+                "invoice": 382
+              }
+            }
+          ],
+          "sources": [],
+          "ms": 420,
+          "usd": null
+        },
+        {
+          "id": "units",
+          "reply": "Alerts in W4 are muted for 1 hour and 30 minutes.",
+          "tools": [
+            {
+              "name": "mute",
+              "args": {
+                "workspace": "W4",
+                "minutes": 90
+              }
+            }
+          ],
+          "sources": [],
+          "ms": 420,
+          "usd": null
+        }
+      ]
+    }
+  ]
+}

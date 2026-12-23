@@ -35,7 +35,8 @@ let suite=demo, base=0, candidate=1, report, page=0, timer
 const recordings = new Map()
 const replays = new Map([
   ['qwen3','./benchmarks/qwen3-1.7b/suite.json'],
-  ['holdout','./benchmarks/holdout/suite.json']
+  ['holdout','./benchmarks/holdout/suite.json'],
+  ['consistency','./benchmarks/consistency/suite.json']
 ])
 function note(text){
   clearTimeout(timer)
@@ -87,7 +88,8 @@ function releaseSummary({a,b,ready,regressions,policy,criticalFailures,trials}){
 function render(){
   releaseSummary(report)
   const {a,b,baseline,candidate:name,regressions,ready,policy,cases}=report
-  const origin=suite===demo?'Synthetic demo':[...recordings.values()].includes(suite)?'Ollama replay':'Local data'
+  const origin=suite===demo || suite===recordings.get('consistency') ? 'Synthetic demo'
+    : [...recordings.values()].includes(suite) ? 'Ollama replay' : 'Local data'
   $('meta').innerHTML=`<span>${origin}</span>${esc(suite.name)} <b>•</b> ${plural(cases.length,report.trials.length?'trial':'test case')}`
   $('metrics').innerHTML=[
     ['score','Average score','score'],['pass','Pass rate','passRate'],
@@ -189,6 +191,7 @@ function inspect(i){
     const errors=[t.error,
       r.forbidden.length?'Forbidden phrases · '+r.forbidden.join(', '):null,
       r.conflicts.length?'Conflicting phrases · '+r.conflicts.join(', '):null,
+      ...r.mismatches,
       !r.tools?'Tool calls differ from expected':null,
       r.missing.length?'Missing terms · '+r.missing.join(', '):null,
       r.absent.length?'Missing sources · '+r.absent.join(', '):null,
@@ -207,6 +210,8 @@ function inspect(i){
     ${c.critical?'<strong> · Critical</strong>':''}
     <h3>Request</h3><p>${esc(c.prompt)}</p>
     <h3>Expected behavior</h3><pre>${toolsText(c.expected.tools)}</pre>
+    ${(c.expected.confirm ?? []).map(({call,arg}) =>
+      '<p>Reply must include '+esc(c.expected.tools[call].name+'.'+arg)+' from call '+(call+1)+'</p>').join('')}
     <p>Required terms · ${esc(c.expected.terms.map(term =>
       Object.hasOwn(c.expected.alternatives ?? {},term)
         ? [term,...c.expected.alternatives[term]].join(' or ') : term).join(', '))}</p>
@@ -309,6 +314,9 @@ $('download').onclick=()=>{
   $('report').onclick=()=>{saveFile(report,'report');modal.close()}
 }
 $('guide').onclick=()=>show('How to read a run',`<p>Start with the synthetic demo. Open “Remove a guest” to see a correct-looking reply paired with the wrong workspace ID. Run v1.2 against v1.1 to try a fix.</p>
+  <h3>Did the reply match the call?</h3>
+  <p>The tool muted alerts for 14 minutes. The reply said 40. Open the first case in this synthetic example to see why the tool passes and the reply fails.</p>
+  <button id="consistency" class="btn">Compare replies and calls</button>
   <h3>Real model run</h3>
   <p>Qwen3 1.7B ran three support tasks three times per prompt on a local CPU. Inspect the saved replies and tool calls. The tools use fictional workspaces.</p>
   <button id="replay" class="btn">Replay the original run</button>
@@ -326,6 +334,7 @@ $('content').addEventListener('click',e=>{
   if(e.target.id==='example')saveFile(demo,'sample')
   if(e.target.id==='replay')replay('qwen3')
   if(e.target.id==='holdout')replay('holdout')
+  if(e.target.id==='consistency')replay('consistency')
 })
 async function replay(key){
   const path=replays.get(key)

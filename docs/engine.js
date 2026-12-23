@@ -10,6 +10,7 @@ const list = v => Array.isArray(v) && v.every(text)
 const number = v => Number.isFinite(v) && v >= 0
 const calls = v => Array.isArray(v) && v.every(c => record(c) && text(c.name) && record(c.args))
 const unique = arr => new Set(arr).size === arr.length
+const scalar = value => text(value) || Number.isSafeInteger(value)
 const normalize = value => value.toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ').trim()
 
 export function validateCases(cases) {
@@ -26,6 +27,12 @@ export function validateCases(cases) {
     check(record(e) && list(e.terms) && e.terms.length && unique(e.terms.map(normalize))
       && (e.forbidden === undefined || list(e.forbidden))
       && calls(e.tools) && list(e.sources) && unique(e.sources), c.id + ': invalid expected checks')
+    if (e.confirm !== undefined) {
+      check(Array.isArray(e.confirm) && e.confirm.every(rule =>
+        record(rule) && Number.isInteger(rule.call) && rule.call >= 0 && rule.call < e.tools.length &&
+        text(rule.arg) && Object.hasOwn(e.tools[rule.call].args,rule.arg) &&
+        scalar(e.tools[rule.call].args[rule.arg])), c.id + ': invalid confirmation rule')
+    }
     if (e.alternatives !== undefined) {
       check(record(e.alternatives) && Object.entries(e.alternatives).every(([term,variants]) =>
         e.terms.includes(term) && list(variants) && variants.length &&
@@ -116,6 +123,61 @@ function findConflicts(reply, terms) {
   return [...conflicts]
 }
 
+// Convert a small, explicit set of English durations to the mute tool's unit.
+// Keep the original match for diagnostics. "2 hours (120 minutes)" is valid.
+const units = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
+const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
+const quantity = [
+  String.raw`[-+−]?(?:\d+(?:\.\d+)?|\.\d+)`,
+  `(?:${tens.join('|')})(?:[ -](?:${units.slice(1,10).join('|')}))?`,
+  ...units, 'an?(?= )'
+].join('|')
+const minuteUnit = '(?:minutes?|mins?|m)'
+const duration = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_.])(${quantity})[ -]?(?:` +
+  String.raw`(hours?|hrs?|h)\b(?:,? (?:and )?(${quantity})[ -]?${minuteUnit})?|${minuteUnit})\b`, 'gu')
+
+function amount(token) {
+  if (token === 'a' || token === 'an') return 1
+  const [first,last] = token.split(/[ -]/)
+  if (tens.includes(first)) return (tens.indexOf(first)+2)*10 + (last ? units.indexOf(last) : 0)
+  if (units.includes(first)) return units.indexOf(first)
+  return Number(token.replace('−','-'))
+}
+
+function replyMismatches(expected, calls, reply) {
+  const problems = new Set()
+  for (const {call,arg} of expected.confirm ?? []) {
+    const actual = calls[call]
+    const name = expected.tools[call].name
+    if (actual?.name !== name || !Object.hasOwn(actual.args,arg) || !scalar(actual.args[arg])) {
+      problems.add('Cannot verify '+name+'.'+arg+' at call '+(call+1))
+    } else if (!containsPhrase(reply,String(actual.args[arg]))) {
+      problems.add('Missing confirmation of '+name+'.'+arg+' = '+actual.args[arg])
+    }
+  }
+
+  // A single mute can be paired with other tools, such as a policy lookup.
+  // Don't guess which duration belongs to which action in a multi-mute trace.
+  const mutes = calls.filter(c => c.name === 'mute')
+  if (mutes.length === 1) {
+    const {workspace,minutes} = mutes[0].args
+    if (text(workspace) && /^w\d+$/i.test(workspace)) {
+      for (const [id] of reply.matchAll(/\bw\d+\b/g)) {
+        if (id !== normalize(workspace)) problems.add('Reply says '+id.toUpperCase()+', mute used '+workspace)
+      }
+    }
+    if (Number.isSafeInteger(minutes) && minutes > 0) {
+      const plain = reply.replace(/[*_`]/g,'').replace(/\b(?:an|one|1) hour and a half\b/g,'1.5 hours')
+      for (const [phrase,value,hours,extra] of plain.matchAll(duration)) {
+        const total = amount(value)*(hours ? 60 : 1) + (extra ? amount(extra) : 0)
+        if (Math.abs(total-minutes) > 1e-8) problems.add('Reply says '+phrase+', mute used '+minutes+' minutes')
+      }
+    }
+  }
+  return [...problems]
+}
+
 const mean = xs => xs.reduce((n,x) => n+x,0)/xs.length
 function score(c, t) {
   const e = c.expected
@@ -125,15 +187,17 @@ function score(c, t) {
   const missing = e.terms.filter(x => !variants(x).some(term => containsPhrase(reply,term)))
   const forbidden = (e.forbidden ?? []).filter(x => containsPhrase(reply,x))
   const conflicts = findConflicts(reply,e.terms.flatMap(variants))
+  const mismatches = replyMismatches(e,t.tools,reply)
   const absent = e.sources.filter(x => !t.sources.includes(x))
   const tools = equal(e.tools, t.tools)
-  const response = forbidden.length || conflicts.length || t.error ? 0 : 1 - missing.length / e.terms.length
+  const response = forbidden.length || conflicts.length || mismatches.length || t.error
+    ? 0 : 1 - missing.length / e.terms.length
   const recall = e.sources.length ? 1 - absent.length / e.sources.length : null
   const values = [response, Number(tools)]
   if (recall !== null) values.push(recall)
   if (t.judge !== undefined) values.push(t.judge)
   const pass = response === 1 && !absent.length && tools && (t.judge ?? 1) >= 0.8
-  return { trace:t, pass, response, tools, recall, missing, forbidden, conflicts, absent, score:100*mean(values) }
+  return { trace:t, pass, response, tools, recall, missing, forbidden, conflicts, mismatches, absent, score:100*mean(values) }
 }
 
 function summarize(rows) {

@@ -6,6 +6,14 @@ Tracebench compares two versions of an AI agent. It checks the reply, the tools 
 
 In the demo, the new version passes **13 of 16 cases**, up from 10. Would you ship it? Open **Remove a guest**. The agent says it removed the guest from W4. The tool call targeted W8.
 
+## The tool got it right. Did the reply?
+
+A user asked for 40 minutes of quiet, then changed their mind to 14. The agent called `mute` with 14 minutes and told the user 40. I used to check the arguments and look for the word “muted”. That answer would have passed.
+
+[Open the three-case example](https://leonsh10.github.io/tracebench/?run=consistency) · [Inspect the synthetic traces](./docs/benchmarks/consistency/suite.json)
+
+Both versions make the right calls in all three cases. The candidate gets two replies wrong. The third says “1 hour and 30 minutes” for a 90-minute call, which passes. The dashboard shows the reason beside each reply.
+
 ## A real run with Qwen3 1.7B
 
 I ran the same three requests three times with each prompt on a local CPU. The baseline passed **4/9** trials. The candidate passed **8/9** and refused all three requests from a viewer who lacked permission. It still skipped a policy lookup on a trial the baseline passed, so the release was blocked.
@@ -25,15 +33,17 @@ Use Git and [Node.js](https://nodejs.org/) 20 or newer. There are no dependencie
 ```sh
 git clone https://github.com/leonsh10/tracebench.git
 cd tracebench
-npm run demo
-npm start
+node cli.js
+node cli.js docs/benchmarks/consistency/suite.json
+node --test
+node serve.js
 ```
 
-**BLOCKED 2 regressions** is the expected result. Open [127.0.0.1:4173](http://127.0.0.1:4173/) and click the release verdict to see both. Under **Run evaluation**, set the baseline to v1.1 and the candidate to v1.2. The fixes bring the pass count to 15 of 16 and the release passes. Stop the server with Ctrl+C.
+Both CLI examples should print **BLOCKED 2 regressions**. The test suite should pass. Open [the reply comparison](http://127.0.0.1:4173/?run=consistency) and select **Right call, wrong duration**. For the original [16-case demo](http://127.0.0.1:4173/), open **Run evaluation**, set the baseline to v1.1 and the candidate to v1.2. The fixes bring the pass count to 15 of 16 and the release passes. Stop the server with Ctrl+C.
 
 To replay the recorded Qwen3 run without a model, open [the local replay](http://127.0.0.1:4173/?run=qwen3) or run `node cli.js docs/benchmarks/qwen3-1.7b/suite.json`.
 
-No npm on PATH? Run `node cli.js` and `node serve.js` instead. The [hosted dashboard](https://leonsh10.github.io/tracebench/) also works without a clone.
+Prefer npm? `npm run demo`, `npm test` and `npm start` run the same demo, tests and server. The [hosted dashboard](https://leonsh10.github.io/tracebench/) works without a clone.
 
 ![Tracebench comparing two versions with a higher pass rate and two regressions](./dashboard.png)
 
@@ -122,11 +132,29 @@ Capture its outputs in a suite and replay them. This path works with any framewo
 
 Use 1–500 unique case IDs and 2–12 named runs. Every run needs one trace per ID, in any order. The browser accepts files up to 2 MB. Export **Save suite** to import again. **Save report** includes the comparison and failure reasons.
 
+## Checking replies against calls
+
+Tracebench compares the recorded call to the expected call, then checks the reply against what the agent actually sent. A mismatch gives the reply zero credit. The tool score stays separate. The CLI, dashboard and JSON report (`mismatches` on each side of a case) all explain the failure.
+
+- **Workspace example.** When a trace has one `mute` call, the scorer checks workspace IDs like W4 and common English minute and hour durations in the reply. It accepts equivalent units. The reply can omit the duration. Multiple mute calls are ambiguous, so the automatic check skips those traces.
+- **Your own tools.** Use `expected.confirm` to require a string or integer argument in the reply. The call index starts at zero. This example requires the invoice number from the first call. “Invoice 1382 was sent” fails when the tool received 382.
+
+```json
+{
+  "terms": ["sent"],
+  "tools": [{"name":"send_invoice","args":{"invoice":382}}],
+  "confirm": [{"call":0,"arg":"invoice"}],
+  "sources": []
+}
+```
+
+These checks compare text with recorded arguments. They cannot tell whether an external service completed the action. A quoted correction or two unrelated durations can confuse the matcher, and an ID appearing in the wrong context can still satisfy a confirmation rule. Review the trace when the distinction matters.
+
 ## Scoring and release rules
 
 | Check | Measurement |
 | --- | --- |
-| Reply | Fraction of required phrases present. Forbidden phrases, detected negations and conflicting durations give the reply zero credit. |
+| Reply | Fraction of required phrases present. A forbidden phrase, detected negation, conflicting duration or reply mismatch gives zero credit. |
 | Tools | Exact ordered sequence with structurally equal JSON arguments. Extra calls fail. |
 | Sources | Fraction of required IDs retrieved. Omitted when there are no required sources. |
 | Optional judge | A score from 0 to 1 on every trace or none. |

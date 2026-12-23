@@ -77,7 +77,7 @@ test('both dashboard hosts allow the bundled replay files',async()=>{
   const html = await readFile(new URL('../docs/index.html',import.meta.url),'utf8')
   const connections = html.match(/connect-src ([^;]+)/)[1].split(/\s+/)
   for (const host of ['http://127.0.0.1:4173/','https://leonsh10.github.io/tracebench/']){
-    for (const path of ['qwen3-1.7b','holdout']){
+    for (const path of ['qwen3-1.7b','holdout','consistency']){
       assert.ok(connections.includes(host+'benchmarks/'+path+'/suite.json'))
     }
   }

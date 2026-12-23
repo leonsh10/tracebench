@@ -17,6 +17,6 @@
     "eval:gemini": "node cli.js --provider gemini",
     "start": "node serve.js"
   },
-  "files": ["cli.js", "docs/engine.js", "docs/demo.js", "judge.js", "runner.js", "providers.js", "examples/workspace.json", "examples/holdout.json"],
+  "files": ["cli.js", "docs/engine.js", "docs/demo.js", "judge.js", "runner.js", "providers.js", "examples/workspace.json", "examples/holdout.json", "docs/benchmarks/consistency/suite.json"],
   "repository": "github:leonsh10/tracebench"
 }
