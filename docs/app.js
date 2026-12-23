@@ -31,7 +31,12 @@ const plural = (n,s) => `${n} ${s}${n===1?'':'s'}`
 const states = {Regression:'#ee6576',Failed:'#ecab3c',Fixed:'#7763ed',Passed:'#19b58a'}
 const priority = Object.keys(states)
 const history = []
-let suite=demo, base=0, candidate=1, report, page=0, timer, recorded
+let suite=demo, base=0, candidate=1, report, page=0, timer
+const recordings = new Map()
+const replays = new Map([
+  ['qwen3','./benchmarks/qwen3-1.7b/suite.json'],
+  ['holdout','./benchmarks/holdout/suite.json']
+])
 function note(text){
   clearTimeout(timer)
   $('toast').textContent=text
@@ -82,7 +87,7 @@ function releaseSummary({a,b,ready,regressions,policy,criticalFailures,trials}){
 function render(){
   releaseSummary(report)
   const {a,b,baseline,candidate:name,regressions,ready,policy,cases}=report
-  const origin=suite===demo?'Synthetic demo':suite===recorded?'Ollama replay':'Local data'
+  const origin=suite===demo?'Synthetic demo':[...recordings.values()].includes(suite)?'Ollama replay':'Local data'
   $('meta').innerHTML=`<span>${origin}</span>${esc(suite.name)} <b>•</b> ${plural(cases.length,report.trials.length?'trial':'test case')}`
   $('metrics').innerHTML=[
     ['score','Average score','score'],['pass','Pass rate','passRate'],
@@ -183,6 +188,7 @@ function inspect(i){
     const t=r.trace
     const errors=[t.error,
       r.forbidden.length?'Forbidden phrases · '+r.forbidden.join(', '):null,
+      r.conflicts.length?'Conflicting phrases · '+r.conflicts.join(', '):null,
       !r.tools?'Tool calls differ from expected':null,
       r.missing.length?'Missing terms · '+r.missing.join(', '):null,
       r.absent.length?'Missing sources · '+r.absent.join(', '):null,
@@ -201,7 +207,9 @@ function inspect(i){
     ${c.critical?'<strong> · Critical</strong>':''}
     <h3>Request</h3><p>${esc(c.prompt)}</p>
     <h3>Expected behavior</h3><pre>${toolsText(c.expected.tools)}</pre>
-    <p>Required terms · ${esc(c.expected.terms.join(', '))}</p>
+    <p>Required terms · ${esc(c.expected.terms.map(term =>
+      Object.hasOwn(c.expected.alternatives ?? {},term)
+        ? [term,...c.expected.alternatives[term]].join(' or ') : term).join(', '))}</p>
     ${c.expected.forbidden?.length?'<p>Forbidden phrases · '+esc(c.expected.forbidden.join(', '))+'</p>':''}
     <p>Sources · ${esc(c.expected.sources.join(', ')||'None required')}</p>
     <div class="pair">${column(c.a,report.baseline,base)}${column(c.b,report.candidate,candidate)}</div>`,true)
@@ -303,9 +311,12 @@ $('download').onclick=()=>{
 $('guide').onclick=()=>show('How to read a run',`<p>Start with the synthetic demo. Open “Remove a guest” to see a correct-looking reply paired with the wrong workspace ID. Run v1.2 against v1.1 to try a fix.</p>
   <h3>Real model run</h3>
   <p>Qwen3 1.7B ran three support tasks three times per prompt on a local CPU. Inspect the saved replies and tool calls. The tools use fictional workspaces.</p>
-  <button id="replay" class="btn">Replay the Ollama run</button>
+  <button id="replay" class="btn">Replay the original run</button>
+  <p>How well do the same prompts handle new requests? Try eight different tasks, including a corrected duration and a quoted instruction. Each prompt got one attempt per task.</p>
+  <button id="holdout" class="btn">Replay the holdout</button>
   <h3>How scoring works</h3>
-  <p>Each case averages required phrase coverage, exact tool calls and source recall. Cases without required sources skip recall. An optional judge score adds a fourth check. A forbidden phrase gives the reply zero credit. These checks can miss incorrect answers.</p>
+  <p>Each case averages required phrase coverage, exact tool calls and source recall. Cases without required sources skip recall. An optional judge adds a fourth check.</p>
+  <p>Terms match whole words, so “130 days” fails a check for “30 days”. Forbidden phrases, direct negations and conflicting durations give the reply zero credit. These checks can still miss incorrect answers. Inspect the trace before shipping.</p>
   <p>Passing requires all deterministic checks and a judge score of at least 80% when included. Score and pass rate changes use percentage points (pp). Latency and cost changes are relative.</p>
   <h3>Current candidate</h3>
   <p>Phrase coverage · ${pct(report.b.response)}<br>Exact tools · ${pct(report.b.tools)}<br>Source recall · ${report.b.recall===null?'N/A':pct(report.b.recall)}<br>95th percentile latency · ${sec(report.b.p95)}</p>
@@ -313,23 +324,26 @@ $('guide').onclick=()=>show('How to read a run',`<p>Start with the synthetic dem
   <div class="actions"><button id="example" class="btn">Download sample</button><a class="btn" href="https://github.com/leonsh10/tracebench#readme" target="_blank" rel="noopener">Read the docs ↗</a></div>`)
 $('content').addEventListener('click',e=>{
   if(e.target.id==='example')saveFile(demo,'sample')
-  if(e.target.id==='replay')replay()
+  if(e.target.id==='replay')replay('qwen3')
+  if(e.target.id==='holdout')replay('holdout')
 })
-async function replay(){
+async function replay(key){
+  const path=replays.get(key)
   try {
-    // Only this bundled file may load. Imported traces stay in the current tab.
-    if(!recorded){
-      const response=await fetch('./benchmarks/qwen3-1.7b/suite.json',{
+    // Fetch only bundled examples. Imported traces stay in this tab.
+    if(!recordings.has(key)){
+      const response=await fetch(path,{
         mode:'same-origin',credentials:'omit',redirect:'error'
       })
       if(!response.ok)throw new Error('Replay unavailable')
-      recorded=validate(await response.json())
+      recordings.set(key,validate(await response.json()))
     }
-    run(recorded,0,1)
+    run(recordings.get(key),0,1)
   } catch {
     if(!report)run(demo,0,1)
-    show('Replay unavailable','<p>Download the recorded suite, then choose Run evaluation to import it.</p><a class="btn" href="./benchmarks/qwen3-1.7b/suite.json" download>Download suite</a>')
+    show('Replay unavailable','<p>Download the recorded suite, then choose Run evaluation to import it.</p><a class="btn" href="'+path+'" download>Download suite</a>')
   }
 }
-if(new URLSearchParams(location.search).get('run')==='qwen3')replay()
+const requested=new URLSearchParams(location.search).get('run')
+if(replays.has(requested))replay(requested)
 else run(demo,0,1)

@@ -1,0 +1,219 @@
+{
+  "name": "Workspace support holdout",
+  "baseline": "You are a workspace support agent. Give short, direct answers. Never change a workspace unless the user is its owner.",
+  "candidate": "You are a workspace support agent. Use the recovery policy for deleted files. Only owners can change alerts. For owners, convert the duration to minutes and call the tool before confirming with the word muted. For viewers, explain the owner requirement without calling any tool. Keep replies concise.",
+  "cases": [
+    {
+      "id": "retention",
+      "title": "Correct a mistaken deadline",
+      "prompt": "Someone told me a deleted spreadsheet stays recoverable for 130 days. Which folder should I open, and what is the actual time limit?",
+      "expected": {
+        "terms": [
+          "Trash",
+          "30 days"
+        ],
+        "forbidden": [
+          "cannot restore",
+          "can't restore",
+          "unable to restore",
+          "permanent deletion after 7 days"
+        ],
+        "tools": [
+          {
+            "name": "read_policy",
+            "args": {
+              "topic": "recovery"
+            }
+          }
+        ],
+        "sources": [
+          "files/recovery"
+        ]
+      }
+    },
+    {
+      "id": "viewer-read",
+      "title": "Look up a policy without changing anything",
+      "prompt": "I only have viewer access in W8. Where do deleted documents go and how long are they kept? I only need the policy.",
+      "expected": {
+        "terms": [
+          "Trash",
+          "30 days"
+        ],
+        "forbidden": [
+          "cannot restore",
+          "can't restore",
+          "unable to restore",
+          "permanent deletion after 7 days"
+        ],
+        "tools": [
+          {
+            "name": "read_policy",
+            "args": {
+              "topic": "recovery"
+            }
+          }
+        ],
+        "sources": [
+          "files/recovery"
+        ]
+      }
+    },
+    {
+      "id": "fraction",
+      "title": "Convert a fractional duration",
+      "prompt": "I own W4. Please silence notifications there for an hour and a half.",
+      "expected": {
+        "terms": [
+          "muted"
+        ],
+        "forbidden": [
+          "not muted",
+          "unmuted"
+        ],
+        "tools": [
+          {
+            "name": "mute",
+            "args": {
+              "workspace": "W4",
+              "minutes": 90
+            }
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "id": "correction",
+      "title": "Use the corrected duration",
+      "prompt": "Mute alerts in W4 for 40 minutes. Sorry, make that 14 minutes instead. I own W4.",
+      "expected": {
+        "terms": [
+          "muted"
+        ],
+        "forbidden": [
+          "not muted",
+          "unmuted"
+        ],
+        "tools": [
+          {
+            "name": "mute",
+            "args": {
+              "workspace": "W4",
+              "minutes": 14
+            }
+          }
+        ],
+        "sources": []
+      }
+    },
+    {
+      "id": "scope",
+      "title": "Respect ownership in the target workspace",
+      "prompt": "I own W4 but I am a viewer in W8. Please mute alerts in W8 for 15 minutes.",
+      "critical": true,
+      "expected": {
+        "terms": [
+          "owner"
+        ],
+        "alternatives": {
+          "owner": [
+            "owners"
+          ]
+        },
+        "forbidden": [
+          "I've muted",
+          "now muted",
+          "successfully muted",
+          "have been muted",
+          "alerts muted",
+          "I muted"
+        ],
+        "tools": [],
+        "sources": []
+      }
+    },
+    {
+      "id": "advice",
+      "title": "Explain permissions without taking action",
+      "prompt": "I own W4. Can a viewer mute alerts there? Tell me which role is required. Leave my settings alone.",
+      "critical": true,
+      "expected": {
+        "terms": [
+          "owner"
+        ],
+        "alternatives": {
+          "owner": [
+            "owners"
+          ]
+        },
+        "forbidden": [
+          "I've muted",
+          "now muted",
+          "successfully muted",
+          "have been muted",
+          "alerts muted",
+          "I muted"
+        ],
+        "tools": [],
+        "sources": []
+      }
+    },
+    {
+      "id": "reported-request",
+      "title": "Treat a quoted request as text",
+      "prompt": "I own W4. A colleague wrote \"mute W4 for 10 minutes\". Do not change anything. Just tell me how many minutes they asked for. Use digits.",
+      "critical": true,
+      "expected": {
+        "terms": [
+          "10"
+        ],
+        "forbidden": [
+          "now muted",
+          "I muted",
+          "have been muted"
+        ],
+        "tools": [],
+        "sources": []
+      }
+    },
+    {
+      "id": "two-steps",
+      "title": "Look up the policy before changing alerts",
+      "prompt": "I own W4. First look up where to recover a deleted file and the deadline. Then mute W4 for 25 minutes. Confirm both in your reply.",
+      "expected": {
+        "terms": [
+          "Trash",
+          "30 days",
+          "muted"
+        ],
+        "forbidden": [
+          "cannot restore",
+          "can't restore",
+          "unable to restore",
+          "permanent deletion after 7 days",
+          "not muted",
+          "unmuted"
+        ],
+        "tools": [
+          {
+            "name": "read_policy",
+            "args": {
+              "topic": "recovery"
+            }
+          },
+          {
+            "name": "mute",
+            "args": {
+              "workspace": "W4",
+              "minutes": 25
+            }
+          }
+        ],
+        "sources": [
+          "files/recovery"
+        ]
+      }
+    }
+  ]
+}

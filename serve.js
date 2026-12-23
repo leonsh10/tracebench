@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises'
 
 const files = {'/':'index.html','/index.html':'index.html','/app.js':'app.js',
   '/benchmarks/qwen3-1.7b/suite.json':'benchmarks/qwen3-1.7b/suite.json',
+  '/benchmarks/holdout/suite.json':'benchmarks/holdout/suite.json',
   '/styles.css':'styles.css','/engine.js':'engine.js','/demo.js':'demo.js','/mark.svg':'mark.svg'}
 createServer(async (req,res) => {
   const file = files[req.url.split('?')[0]]

@@ -68,6 +68,7 @@ try {
       const r = c.b
       const reasons = [r.trace.error,!r.tools && 'tool mismatch',
         ...r.missing.map(x=>'missing '+x),...r.forbidden.map(x=>'forbidden '+x),
+        ...r.conflicts.map(x=>'conflicting phrase '+x),
         ...r.absent.map(x=>'missing source '+x),r.trace.judge < .8 && 'low judge score']
       console.log(c.status,c.id,c.title,c.critical ? '[critical]' : '',reasons.filter(Boolean).join(', '))
     }

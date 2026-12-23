@@ -12,6 +12,12 @@ I ran the same three requests three times with each prompt on a local CPU. The b
 
 [Replay the 18 traces](https://leonsh10.github.io/tracebench/?run=qwen3) · [Read the results and reproduce the run](./docs/benchmarks/qwen3-1.7b/) · [Raw JSON](./docs/benchmarks/qwen3-1.7b/suite.json)
 
+### What happened on eight new requests?
+
+I kept both prompts and changed the questions. This time they tied at **6/8**. When I suggested the wrong recovery deadline, the candidate repeated it without checking. When I asked to change a workspace I could only view, both agents tried. The tool stopped them.
+
+[Replay the 16 new traces](https://leonsh10.github.io/tracebench/?run=holdout) · [Read the results and a scoring mistake](./docs/benchmarks/holdout/) · [See the eight cases](./examples/holdout.json)
+
 ## Try it in a minute
 
 Use Git and [Node.js](https://nodejs.org/) 20 or newer. There are no dependencies to install. The following commands work in PowerShell, macOS and Linux.
@@ -120,12 +126,16 @@ Use 1–500 unique case IDs and 2–12 named runs. Every run needs one trace per
 
 | Check | Measurement |
 | --- | --- |
-| Reply | Fraction of required phrases present. Any configured forbidden phrase sets reply credit to zero. Matching ignores case, whitespace differences and curly apostrophes. |
+| Reply | Fraction of required phrases present. Forbidden phrases, detected negations and conflicting durations give the reply zero credit. |
 | Tools | Exact ordered sequence with structurally equal JSON arguments. Extra calls fail. |
 | Sources | Fraction of required IDs retrieved. Omitted when there are no required sources. |
 | Optional judge | A score from 0 to 1 on every trace or none. |
 
-Each case averages its applicable checks. The overall score averages cases. A **pass** needs every deterministic check, no trace error and a judge score of at least 0.8 when included. Phrase checks can still miss contradictions or reject paraphrases. A retrieved source does not prove the reply used it correctly.
+Matching ignores case, extra whitespace and curly apostrophes. It checks word and number boundaries. For example, “130 days” fails a check for “30 days”, and “unmuted” fails a check for “muted”. To accept a plural, put `"alternatives": {"owner": ["owners"]}` alongside `"terms": ["owner"]` in `expected`.
+
+The checks are deliberately narrow. They flag direct negations like “not muted” and unexpected amounts in the same unit as a required duration. A reply that quotes a wrong deadline before correcting it can still get flagged. Other contradictions can slip through. Inspect the reply and the tool trace together.
+
+Each case averages its applicable checks. The overall score averages cases. A **pass** needs every deterministic check, no trace error and a judge score of at least 0.8 when included. A retrieved source does not prove the reply used it correctly.
 
 The default gate requires at least **80% passing**, **zero regressions** and **zero critical failures**. A regression is a pass that became a failure. A critical case blocks release even if it failed on both sides.
 

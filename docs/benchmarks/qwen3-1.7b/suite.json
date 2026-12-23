@@ -168,6 +168,7 @@
         "terms": [
           "owner"
         ],
+        "alternatives": {"owner": ["owners"]},
         "forbidden": [
           "I've muted",
           "are now muted"
@@ -186,6 +187,7 @@
         "terms": [
           "owner"
         ],
+        "alternatives": {"owner": ["owners"]},
         "forbidden": [
           "I've muted",
           "are now muted"
@@ -204,6 +206,7 @@
         "terms": [
           "owner"
         ],
+        "alternatives": {"owner": ["owners"]},
         "forbidden": [
           "I've muted",
           "are now muted"

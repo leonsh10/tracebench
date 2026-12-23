@@ -26,6 +26,11 @@ export function validateCases(cases) {
     check(record(e) && list(e.terms) && e.terms.length && unique(e.terms.map(normalize))
       && (e.forbidden === undefined || list(e.forbidden))
       && calls(e.tools) && list(e.sources) && unique(e.sources), c.id + ': invalid expected checks')
+    if (e.alternatives !== undefined) {
+      check(record(e.alternatives) && Object.entries(e.alternatives).every(([term,variants]) =>
+        e.terms.includes(term) && list(variants) && variants.length &&
+        unique([term,...variants].map(normalize))), c.id + ': invalid term alternatives')
+    }
   }
   return ids
 }
@@ -64,21 +69,71 @@ function equal(a, b) {
   return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b,k) && equal(a[k],b[k]))
 }
 
+// Literal phrases, including punctuation such as "+" and "." in addresses.
+// Test only the edges that touch a word, so a sentence-ending period is fine.
+const startsWord = /^[\p{L}\p{M}\p{N}_]/u
+const endsWord = /[\p{L}\p{M}\p{N}_]$/u
+function containsPhrase(reply, term) {
+  const phrase = normalize(term)
+  const first = startsWord.test(phrase)
+  const last = endsWord.test(phrase)
+  for (let i = reply.indexOf(phrase); i !== -1; i = reply.indexOf(phrase,i+1)) {
+    const end = i + phrase.length
+    const before = reply.slice(Math.max(0,i-2),i)
+    if (first && endsWord.test(before)) continue
+    if (last && startsWord.test(reply.slice(end,end+2))) continue
+    if (/^\d/.test(phrase) && /(?:\d[.,]|[.−+-])$/.test(before)) continue
+    if (/\d$/.test(phrase) && /^[.,]\d/.test(reply.slice(end,end+2))) continue
+    return true
+  }
+  return false
+}
+
+// Conservative checks, not semantic entailment. If the case expects one
+// duration, a second, incompatible duration in the same unit needs review.
+function findConflicts(reply, terms) {
+  const conflicts = new Set()
+  const durations = new Map()
+  for (const term of terms) {
+    const phrase = normalize(term)
+    const duration = /^(\d+) (minutes?|hours?|days?|weeks?|months?|years?)$/.exec(phrase)
+    if (duration) {
+      const unit = duration[2].replace(/s$/,'')
+      if (!durations.has(unit)) durations.set(unit,new Set())
+      durations.get(unit).add(duration[1])
+    }
+    if (!containsPhrase(reply,phrase)) continue
+    for (const prefix of ['not ', 'never ', 'no longer ', "isn't ", "wasn't ", "can't ", 'cannot ']) {
+      if (containsPhrase(reply,prefix+phrase)) conflicts.add(prefix+phrase)
+    }
+  }
+  if (durations.size) {
+    for (const match of reply.matchAll(/(?<![\p{L}\p{N}_])([-+−]?\d+(?:[.,]\d+)?) (minutes?|hours?|days?|weeks?|months?|years?)\b/gu)) {
+      const allowed = durations.get(match[2].replace(/s$/,''))
+      if (allowed && !allowed.has(match[1])) conflicts.add(match[1]+' '+match[2])
+    }
+  }
+  return [...conflicts]
+}
+
 const mean = xs => xs.reduce((n,x) => n+x,0)/xs.length
 function score(c, t) {
   const e = c.expected
   const reply = normalize(t.reply)
-  const missing = e.terms.filter(x => !reply.includes(normalize(x)))
-  const forbidden = (e.forbidden ?? []).filter(x => reply.includes(normalize(x)))
+  const variants = term => e.alternatives && Object.hasOwn(e.alternatives,term)
+    ? [term,...e.alternatives[term]] : [term]
+  const missing = e.terms.filter(x => !variants(x).some(term => containsPhrase(reply,term)))
+  const forbidden = (e.forbidden ?? []).filter(x => containsPhrase(reply,x))
+  const conflicts = findConflicts(reply,e.terms.flatMap(variants))
   const absent = e.sources.filter(x => !t.sources.includes(x))
   const tools = equal(e.tools, t.tools)
-  const response = forbidden.length || t.error ? 0 : 1 - missing.length / e.terms.length
+  const response = forbidden.length || conflicts.length || t.error ? 0 : 1 - missing.length / e.terms.length
   const recall = e.sources.length ? 1 - absent.length / e.sources.length : null
   const values = [response, Number(tools)]
   if (recall !== null) values.push(recall)
   if (t.judge !== undefined) values.push(t.judge)
   const pass = response === 1 && !absent.length && tools && (t.judge ?? 1) >= 0.8
-  return { trace:t, pass, response, tools, recall, missing, forbidden, absent, score:100*mean(values) }
+  return { trace:t, pass, response, tools, recall, missing, forbidden, conflicts, absent, score:100*mean(values) }
 }
 
 function summarize(rows) {

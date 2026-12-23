@@ -57,6 +57,8 @@ The model was loaded before the first request. Each trace's latency includes all
 
 ## Replay the captured run
 
+The saved replies and tool calls are unchanged. With whole-word matching, the permission checks now explicitly accept both “owner” and “owners”. The totals and the regression on `recovery-3` are unchanged. I also tried the same prompts on [eight new requests](../holdout/).
+
 From the repository root, only Node.js 20 or newer is needed.
 
 ```sh
