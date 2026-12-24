@@ -3,6 +3,14 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  instructions:
+    name: Check instructions with StillTrue
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: leonsh10/stilltrue@bd4619dd085136a37a683d93e173981e2205a590
   test:
     runs-on: ubuntu-latest
     strategy:

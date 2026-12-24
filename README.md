@@ -66,7 +66,7 @@ npm run eval:offline
 
 Check **Convert hours to minutes**. The scripted baseline mutes alerts for 2 minutes. The candidate sends 120. You should see **2/3 → 3/3**, with no network requests. This checks the runner and scoring. It says nothing about model quality.
 
-Each `eval:*` command saves a new suite under `results/` and prints its path. Start the dashboard with `npm start`, click **Run evaluation**, choose the JSON file and confirm. You can inspect both traces or export a report. Imports stay in the browser tab. The dashboard makes no model calls.
+The first evaluation creates a **results** folder. Each `eval:*` command saves a new suite there and prints the path. Start the dashboard with `npm start`, click **Run evaluation**, choose the JSON file and confirm. You can inspect both traces or export a report. Imports stay in the browser tab. The dashboard makes no model calls.
 
 ### Run a local model
 
@@ -190,5 +190,7 @@ console.log(report.ready, report.criticalFailures)
 ```
 
 Run `npm pack` to install the resulting archive in another project and import from `@leonsh10/tracebench`. To add a second opinion with a local Ollama model, run `node cli.js suite.json --judge qwen3:4b --save scored.json`. This sends each prompt, expected checks and reply to the local Ollama server. You can also supply an async callback to `judgeSuite(suite, judge)`. Check judge results against human reviews before using them in a release decision.
+
+On every push and pull request, [StillTrue](https://github.com/leonsh10/stilltrue) checks the file links and package scripts in the docs.
 
 Built by [Leon Shala](https://leonshala.dev/). [MIT license](./LICENSE).
